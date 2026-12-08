@@ -6,8 +6,9 @@
 --
 -- Created in migration: 20261207070121_key_registration; changed in
 -- 20261208091444_key_register_fixes (a correct code is never blocked by the
--- per-KEY limit; transfer_has_key) and 20261208094432_key_reactivation
--- (a deactivated KEY whose 15 days are up is reactivated first).
+-- per-KEY limit; transfer_has_key), 20261208094432_key_reactivation
+-- (a deactivated KEY whose 15 days are up is reactivated first) and
+-- 20261208103851_key_reactivation_paused (that reactivation commented out).
 -- Reference copy of the live definition (pg_get_functiondef). Do not apply
 -- this file; change functions with a new migration.
 
@@ -49,12 +50,13 @@ begin
     insert into public.key_attempts (user_id, key_number) values (v_user, v_number);
     return 'wrong_code';
   end if;
-  -- A deactivated KEY whose 15 days are up comes back as a new KEY.
-  if v_key.status = 'replaced'
-     and v_key.replaced_at <= now() - public.key_reactivate_after() then
-    perform public.reactivate_key(v_number, null);
-    select * into v_key from public.keys k where k.key_number = v_number;
-  end if;
+  -- 15-day reactivation is paused (see migration key_reactivation_paused).
+  -- Uncomment to switch it back on.
+  -- if v_key.status = 'replaced'
+  --    and v_key.replaced_at <= now() - public.key_reactivate_after() then
+  --   perform public.reactivate_key(v_number, null);
+  --   select * into v_key from public.keys k where k.key_number = v_number;
+  -- end if;
   if v_key.owner_id = v_user and v_key.status = 'registered' then
     return 'own_key';
   end if;

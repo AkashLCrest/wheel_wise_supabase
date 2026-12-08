@@ -160,13 +160,36 @@ Owners and Support list KEYs with `admin_find_keys(query, status, max_rows)` (al
 first; the optional query matches a KEY number, or the holder's email, name or membership ID), `admin_key_detail(key_number)` (holder, replacement links, history from
 `key_events`, and `reactivates_at` for a deactivated KEY) and `admin_key_batches()` (status counts per batch).
 
-**Deactivated KEYs come back.** A KEY reported lost or damaged (`status = 'replaced'`) becomes
-`unregistered` again, with no holder, 15 days after `replaced_at` (`key_reactivate_after()`).
-Whoever has the book then registers it with its original scratch-off code, like a new KEY. The
-old `replaced_*` columns stay as history and a `reactivated` event is added. This is applied hourly
-by the pg_cron job `reactivate-keys` (`reactivate_due_keys()`), and exactly by `register_key()`
-when someone registers a KEY that is due. Owners and Support can reactivate one earlier with
-`admin_reactivate_key(key_number)` (logged in `admin_audit_log` as `key_reactivated`).
+**Deactivated KEYs stay deactivated (15-day reactivation paused).** Sam's procedure says a KEY
+reported lost or damaged (`status = 'replaced'`) can't be registered again. Migration
+`key_reactivation_paused` unscheduled the pg_cron job `reactivate-keys` and commented out the
+reactivation in `register_key()` and `request_key_transfer()`. The functions stay for later:
+`key_reactivate_after()` (15 days), `reactivate_key()` (back to `unregistered`, no holder, the
+`replaced_*` columns kept as history, a `reactivated` event added), `reactivate_due_keys()` and
+`admin_reactivate_key(key_number)` (Owner + Support, logged as `key_reactivated`; no dashboard
+button). To switch it back on, schedule the job again
+(`select cron.schedule('reactivate-keys', '7 * * * *', 'select public.reactivate_due_keys()')`)
+and uncomment the two blocks.
+
+**Transfer requests (holder unavailable).** Someone with the book whose holder can't be reached
+calls `request_key_transfer()` with the KEY's scratch-off code and a note. The holder gets a push
+and has 14 days to object (`object_key_transfer()`, allowed until an administrator decides). After
+the 14 days, Owners and Support see it in the dashboard (`admin_key_transfer_requests(filter)`:
+`ready`, `waiting`, `closed` or null) and approve or reject it
+(`admin_decide_key_transfer(request, approve, note)`; logged as `key_transfer_approved` /
+`key_transfer_rejected`). Approving moves the KEY like a transfer code (the old holder gets the
+usual "transferred" push) and only works if the holder still has it and the requester holds no
+KEY. The requester is told every outcome by push. A pending request closes by itself
+(`closed`) when the KEY changes holder or status any other way (trigger
+`keys_close_transfer_requests`). Table `key_transfer_requests` (RLS on, no client access).
+
+**Free replacement for a defective KEY.** The company sends the member a new, unregistered KEY,
+then an Owner or Support administrator calls `admin_replace_key(key_number, new_key_number, note)`
+from the old KEY's page in the dashboard. The old KEY becomes `replaced` with
+`replace_reason = 'defective'` (never registrable again), the new KEY is registered to the same
+account at once (the member doesn't need its scratch-off code), both KEYs' histories say why, it
+is logged as `key_replaced_free` and the member gets a push. Nothing on the member's account
+(membership, renewal date, loyalty, referrals) changes.
 
 ### Admin dashboard and chat moderation (Phase 2 tasks 6 and 9)
 
@@ -251,10 +274,14 @@ All require a signed-in member and act only on that member's own data.
 | `get_my_membership()` | The member's membership: `is_member`, `platform`, `product_id`, `plan_id`, `status`, `expires_at`, `auto_renew` from their best subscription (one with access first, then the latest expiry). No row = never subscribed. |
 | `delete_my_account()` | Soft-deletes the member and frees their email: sets `profiles.deleted_at`, saves the email in `profiles.deleted_email`, swaps the auth email for a placeholder (`deleted+<user id>@deleted.invalid`), bans their auth user so they can't sign in again, and ends their sessions. All their data stays (earlier chat messages remain visible to the other member). Deleted members are left out of `list_members()`. Signing up again with the same email creates a brand-new account; old data does not carry over. The team can restore the old account by clearing `profiles.deleted_at` and `auth.users.banned_until` and copying `deleted_email` back, only if no new account has taken that email. |
 
-| `register_key(p_key_number, p_code, p_replace, p_reason)` | Registers a KEY with its scratch-off code, claims a given-away KEY with its transfer code, or (with `p_replace` true and `p_reason` `lost` / `damaged`) registers a replacement and deactivates the member's old KEY (it comes back as unregistered 15 days later, see below). Returns a word: `registered`, `replaced`, `transferred`, `has_key` (member already holds another KEY: ask if this one replaces it), `transfer_has_key` (right transfer code, but the member already holds a KEY: they give theirs away first), `own_key`, `already_registered` (right code, KEY already held by someone else), `key_replaced` (deactivated less than 15 days ago), `wrong_code` (counted), `invalid_format`, `too_many_attempts` (5 wrong codes an hour per account; 10 wrong codes a day per KEY only stop further wrong guesses, never a correct code). KEY numbers and codes are accepted with spaces, dashes or lower case. |
+| `register_key(p_key_number, p_code, p_replace, p_reason)` | Registers a KEY with its scratch-off code, claims a given-away KEY with its transfer code, or (with `p_replace` true and `p_reason` `lost` / `damaged`) registers a replacement and deactivates the member's old KEY (permanently: the 15-day reactivation is paused, see below). Returns a word: `registered`, `replaced`, `transferred`, `has_key` (member already holds another KEY: ask if this one replaces it), `transfer_has_key` (right transfer code, but the member already holds a KEY: they give theirs away first), `own_key`, `already_registered` (right code, KEY already held by someone else), `key_replaced` (KEY was reported lost or damaged), `wrong_code` (counted), `invalid_format`, `too_many_attempts` (5 wrong codes an hour per account; 10 wrong codes a day per KEY only stop further wrong guesses, never a correct code). KEY numbers and codes are accepted with spaces, dashes or lower case. |
 | `release_key()` | The KEY holder gives it away: returns a new one-time 12-digit `transfer_code` (shown once, valid 30 days) and `expires_at`. The KEY stays theirs until the new holder enters the code; calling again replaces the code. Membership and rewards stay with the previous holder. |
 | `cancel_key_release()` | Cancels the open transfer code. |
-| `get_my_key()` | The member's registered KEY: `key_number`, `registered_at`, `release_expires_at` (set while a transfer code is open). No row = none. |
+| `get_my_key()` | The member's registered KEY: `key_number`, `registered_at`, `release_expires_at` (set while a transfer code is open), and `request_id`, `request_created_at`, `request_objection_ends_at` while someone has an open transfer request for it. No row = none. |
+| `request_key_transfer(p_key_number, p_code, p_note)` | Asks for a KEY whose holder is unavailable: the KEY's scratch-off code and a note (1 to 1000 characters). Returns `requested` (holder notified, 14 days to object), `not_registered` (nobody holds it: register it), `key_replaced`, `own_key`, `has_key` (give your KEY away first), `already_requested` (you have an open request), `request_open` (someone else has), `invalid_note`, or `wrong_code` / `invalid_format` / `too_many_attempts` with the same limits as `register_key()`. |
+| `object_key_transfer(p_request)` | The holder keeps the KEY: the request becomes `objected` and the requester is notified. |
+| `cancel_key_transfer_request()` | The requester withdraws their open request. |
+| `get_my_transfer_request()` | The requester's latest request (`id`, `key_number`, `status`, `created_at`, `objection_ends_at`, `decided_at`) while it is `pending`, or for 14 days after it was `objected`, `rejected` or `closed`. No row = nothing to show. |
 
 Block and unblock are plain insert/delete on `blocked_members` (no RPC).
 
@@ -315,6 +342,9 @@ All schema changes live in `supabase/migrations/` and are applied in filename or
 | `20261208080240_chat_moderation_live_status.sql` | applied (8 Dec 2026), a moderator's action reaches the member's app live: `profiles` joins the realtime publication (members see only their own row), and a warning touches the member's profile so the app reloads `my_chat_status()` |
 | `20261208091444_key_register_fixes.sql` | applied (8 Dec 2026), `register_key()`: a correct code is never blocked by the per-KEY attempt limit (strangers could lock a buyer out), and a member who holds a KEY can't claim another by transfer (`transfer_has_key`) |
 | `20261208094432_key_reactivation.sql` | applied (8 Dec 2026), deactivated (lost/damaged) KEYs become unregistered again after 15 days: `key_reactivate_after()`, `reactivate_key()`, `reactivate_due_keys()` and the hourly pg_cron job `reactivate-keys`; `register_key()` reactivates a due KEY itself; `admin_reactivate_key()` (Owner + Support, logged); `reactivates_at` in `admin_key_detail()`; key event `reactivated` |
+| `20261208103851_key_reactivation_paused.sql` | applied (8 Dec 2026), pauses the 15-day reactivation (Sam: a replaced KEY can't be registered again): unschedules `reactivate-keys`, `register_key()` no longer reactivates (code kept, commented out) |
+| `20261208104309_key_transfer_requests.sql` | applied (8 Dec 2026), transfer requests when the holder is unavailable: table `key_transfer_requests`, `request_key_transfer()`, `object_key_transfer()`, `cancel_key_transfer_request()`, `get_my_transfer_request()`, `get_my_key()` gains `request_*`, `admin_key_transfer_requests()`, `admin_decide_key_transfer()` (Owner + Support, logged), helper `send_key_push()`, trigger `keys_close_transfer_requests`; key events `transfer_requested` / `transfer_objected` / `transfer_rejected` / `transfer_cancelled` |
+| `20261208110453_key_free_replacement.sql` | applied (8 Dec 2026), free replacement for a defective KEY: `replace_reason` allows `defective`, `admin_replace_key()` (Owner + Support, logged as `key_replaced_free`, push to the member) |
 
 File version numbers match the project's migration history, so `supabase migration list`
 shows local and remote in step.

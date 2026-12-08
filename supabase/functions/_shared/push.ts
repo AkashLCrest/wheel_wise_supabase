@@ -42,6 +42,19 @@ const TEXTS: Record<string, Record<string, string>> = {
     keyTransferredTitle: 'Your KEY has been transferred',
     keyTransferredBody:
       'KEY {{number}} is now registered to its new holder. Your membership and rewards stay with you.',
+    // KEY transfer requests (migration key_transfer_requests).
+    keyTransferRequestTitle: 'Transfer request for your KEY',
+    keyTransferRequestBody:
+      'Someone has asked for KEY {{number}} to be transferred to them. If it is still yours, open My KEY and tap "This is still my KEY" within 14 days.',
+    keyTransferObjectedTitle: 'Transfer request declined',
+    keyTransferObjectedBody: 'The holder of KEY {{number}} says it is still theirs, so it stays with them.',
+    keyTransferApprovedTitle: 'KEY transferred to you',
+    keyTransferApprovedBody: 'Your request was approved. KEY {{number}} is now registered to your account.',
+    keyTransferRejectedTitle: 'Transfer request not approved',
+    keyTransferRejectedBody: 'Your request for KEY {{number}} was not approved.',
+    // Free replacement for a defective KEY (migration key_free_replacement).
+    keyReplacedFreeTitle: 'Your replacement KEY is registered',
+    keyReplacedFreeBody: 'KEY {{number}} is now registered to your account, free of charge. Your old KEY can no longer be used.',
   },
   fr: {
     chatText: 'Vous a envoyé un message',
@@ -61,6 +74,17 @@ const TEXTS: Record<string, Record<string, string>> = {
     keyTransferredTitle: 'Votre KEY a été transférée',
     keyTransferredBody:
       'La KEY {{number}} est maintenant enregistrée au nom de son nouveau détenteur. Votre abonnement et vos récompenses restent les vôtres.',
+    keyTransferRequestTitle: 'Demande de transfert de votre KEY',
+    keyTransferRequestBody:
+      'Quelqu’un a demandé que la KEY {{number}} lui soit transférée. Si elle est toujours à vous, ouvrez Ma KEY et touchez « Cette KEY est toujours à moi » dans les 14 jours.',
+    keyTransferObjectedTitle: 'Demande de transfert refusée',
+    keyTransferObjectedBody: 'Le détenteur de la KEY {{number}} indique qu’elle est toujours à lui : elle lui reste.',
+    keyTransferApprovedTitle: 'KEY transférée à votre nom',
+    keyTransferApprovedBody: 'Votre demande a été approuvée. La KEY {{number}} est maintenant enregistrée sur votre compte.',
+    keyTransferRejectedTitle: 'Demande de transfert non approuvée',
+    keyTransferRejectedBody: 'Votre demande pour la KEY {{number}} n’a pas été approuvée.',
+    keyReplacedFreeTitle: 'Votre KEY de remplacement est enregistrée',
+    keyReplacedFreeBody: 'La KEY {{number}} est maintenant enregistrée sur votre compte, gratuitement. Votre ancienne KEY ne peut plus être utilisée.',
   },
 };
 

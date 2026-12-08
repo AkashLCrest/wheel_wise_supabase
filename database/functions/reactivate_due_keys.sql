@@ -1,7 +1,8 @@
 -- public.reactivate_due_keys()
 --
 -- Reactivates every KEY deactivated more than 15 days ago; returns how many.
--- Run hourly by the pg_cron job 'reactivate-keys' (at :07).
+-- Was run hourly by the pg_cron job 'reactivate-keys' (at :07); that job is
+-- unscheduled by 20261208103851_key_reactivation_paused, so nothing calls it now.
 --
 -- Created in migration: 20261208094432_key_reactivation
 -- Reference copy of the live definition (pg_get_functiondef). Do not apply

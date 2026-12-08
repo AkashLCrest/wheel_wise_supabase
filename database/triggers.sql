@@ -21,5 +21,8 @@ CREATE TRIGGER store_subscriptions_notify_push AFTER UPDATE ON public.store_subs
 -- Push to the previous holder when a KEY is transferred. (20261207102125_key_transfer_notification)
 CREATE TRIGGER key_events_notify_transfer AFTER INSERT ON public.key_events FOR EACH ROW WHEN ((new.kind = 'transferred'::text)) EXECUTE FUNCTION notify_key_transferred();
 
+-- Close pending KEY transfer requests when the KEY changes holder or status. (20261208104309_key_transfer_requests)
+CREATE TRIGGER keys_close_transfer_requests AFTER UPDATE OF owner_id, status ON public.keys FOR EACH ROW WHEN (((new.owner_id IS DISTINCT FROM old.owner_id) OR (new.status IS DISTINCT FROM old.status))) EXECUTE FUNCTION close_key_transfer_requests();
+
 -- Event trigger (Supabase-managed, not in our migrations): ensure_rls runs
 -- public.rls_auto_enable() on every CREATE TABLE so new public tables get RLS.

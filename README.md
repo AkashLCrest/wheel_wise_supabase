@@ -158,7 +158,15 @@ SQL editor but doesn't record a batch; use the dashboard.
 
 Owners and Support list KEYs with `admin_find_keys(query, status, max_rows)` (all KEYs newest
 first; the optional query matches a KEY number, or the holder's email, name or membership ID), `admin_key_detail(key_number)` (holder, replacement links, history from
-`key_events`) and `admin_key_batches()` (status counts per batch).
+`key_events`, and `reactivates_at` for a deactivated KEY) and `admin_key_batches()` (status counts per batch).
+
+**Deactivated KEYs come back.** A KEY reported lost or damaged (`status = 'replaced'`) becomes
+`unregistered` again, with no holder, 15 days after `replaced_at` (`key_reactivate_after()`).
+Whoever has the book then registers it with its original scratch-off code, like a new KEY. The
+old `replaced_*` columns stay as history and a `reactivated` event is added. This is applied hourly
+by the pg_cron job `reactivate-keys` (`reactivate_due_keys()`), and exactly by `register_key()`
+when someone registers a KEY that is due. Owners and Support can reactivate one earlier with
+`admin_reactivate_key(key_number)` (logged in `admin_audit_log` as `key_reactivated`).
 
 ### Admin dashboard and chat moderation (Phase 2 tasks 6 and 9)
 
@@ -243,7 +251,7 @@ All require a signed-in member and act only on that member's own data.
 | `get_my_membership()` | The member's membership: `is_member`, `platform`, `product_id`, `plan_id`, `status`, `expires_at`, `auto_renew` from their best subscription (one with access first, then the latest expiry). No row = never subscribed. |
 | `delete_my_account()` | Soft-deletes the member and frees their email: sets `profiles.deleted_at`, saves the email in `profiles.deleted_email`, swaps the auth email for a placeholder (`deleted+<user id>@deleted.invalid`), bans their auth user so they can't sign in again, and ends their sessions. All their data stays (earlier chat messages remain visible to the other member). Deleted members are left out of `list_members()`. Signing up again with the same email creates a brand-new account; old data does not carry over. The team can restore the old account by clearing `profiles.deleted_at` and `auth.users.banned_until` and copying `deleted_email` back, only if no new account has taken that email. |
 
-| `register_key(p_key_number, p_code, p_replace, p_reason)` | Registers a KEY with its scratch-off code, claims a given-away KEY with its transfer code, or (with `p_replace` true and `p_reason` `lost` / `damaged`) registers a replacement and permanently deactivates the member's old KEY. Returns a word: `registered`, `replaced`, `transferred`, `has_key` (member already holds another KEY: ask if this one replaces it), `own_key`, `already_registered` (right code, KEY already held by someone else), `key_replaced`, `wrong_code` (counted), `invalid_format`, `too_many_attempts`. KEY numbers and codes are accepted with spaces, dashes or lower case. |
+| `register_key(p_key_number, p_code, p_replace, p_reason)` | Registers a KEY with its scratch-off code, claims a given-away KEY with its transfer code, or (with `p_replace` true and `p_reason` `lost` / `damaged`) registers a replacement and deactivates the member's old KEY (it comes back as unregistered 15 days later, see below). Returns a word: `registered`, `replaced`, `transferred`, `has_key` (member already holds another KEY: ask if this one replaces it), `transfer_has_key` (right transfer code, but the member already holds a KEY: they give theirs away first), `own_key`, `already_registered` (right code, KEY already held by someone else), `key_replaced` (deactivated less than 15 days ago), `wrong_code` (counted), `invalid_format`, `too_many_attempts` (5 wrong codes an hour per account; 10 wrong codes a day per KEY only stop further wrong guesses, never a correct code). KEY numbers and codes are accepted with spaces, dashes or lower case. |
 | `release_key()` | The KEY holder gives it away: returns a new one-time 12-digit `transfer_code` (shown once, valid 30 days) and `expires_at`. The KEY stays theirs until the new holder enters the code; calling again replaces the code. Membership and rewards stay with the previous holder. |
 | `cancel_key_release()` | Cancels the open transfer code. |
 | `get_my_key()` | The member's registered KEY: `key_number`, `registered_at`, `release_expires_at` (set while a transfer code is open). No row = none. |
@@ -305,6 +313,8 @@ All schema changes live in `supabase/migrations/` and are applied in filename or
 | `20261208062822_key_codes_viewable.sql` | applied (8 Dec 2026), owners can see registration codes: Vault secret `key_code_secret`, `keys.code_encrypted`, `generate_keys()` stores the encrypted code, `admin_reveal_key_code()`, `admin_batch_codes()` (both owner only, logged); `code_stored` in `admin_find_keys()` / `admin_key_detail()` |
 | `20261208064141_key_qr_test_batches.sql` | applied (8 Dec 2026), test batches (`key_batches.is_test`; only they may use the Supabase QR address), `admin_generate_key_batch(count, label, qr_base, test)`, `is_test` in `admin_key_batches()`, `qr_base` / `is_test` in `admin_key_detail()` batch |
 | `20261208080240_chat_moderation_live_status.sql` | applied (8 Dec 2026), a moderator's action reaches the member's app live: `profiles` joins the realtime publication (members see only their own row), and a warning touches the member's profile so the app reloads `my_chat_status()` |
+| `20261208091444_key_register_fixes.sql` | applied (8 Dec 2026), `register_key()`: a correct code is never blocked by the per-KEY attempt limit (strangers could lock a buyer out), and a member who holds a KEY can't claim another by transfer (`transfer_has_key`) |
+| `20261208094432_key_reactivation.sql` | applied (8 Dec 2026), deactivated (lost/damaged) KEYs become unregistered again after 15 days: `key_reactivate_after()`, `reactivate_key()`, `reactivate_due_keys()` and the hourly pg_cron job `reactivate-keys`; `register_key()` reactivates a due KEY itself; `admin_reactivate_key()` (Owner + Support, logged); `reactivates_at` in `admin_key_detail()`; key event `reactivated` |
 
 File version numbers match the project's migration history, so `supabase migration list`
 shows local and remote in step.

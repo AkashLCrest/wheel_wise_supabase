@@ -4,7 +4,10 @@
 -- code) or replace a lost/damaged KEY (p_replace). Returns a result word
 -- (see the migration). App: KeyScreen.
 --
--- Created in migration: 20261207070121_key_registration
+-- Created in migration: 20261207070121_key_registration; changed in
+-- 20261208091444_key_register_fixes (a correct code is never blocked by the
+-- per-KEY limit; transfer_has_key) and 20261208094432_key_reactivation
+-- (a deactivated KEY whose 15 days are up is reactivated first).
 -- Reference copy of the live definition (pg_get_functiondef). Do not apply
 -- this file; change functions with a new migration.
 
@@ -21,6 +24,7 @@ declare
   v_key public.keys%rowtype;
   v_old text;
   v_mode text;
+  v_key_locked boolean;
 begin
   if v_user is null then
     raise exception 'not signed in';
@@ -29,16 +33,27 @@ begin
     return 'invalid_format';
   end if;
   if (select count(*) from public.key_attempts a
-      where a.user_id = v_user and a.created_at > now() - interval '1 hour') >= 5
-     or (select count(*) from public.key_attempts a
-      where a.key_number = v_number and a.created_at > now() - interval '1 day') >= 10 then
+      where a.user_id = v_user and a.created_at > now() - interval '1 hour') >= 5 then
     return 'too_many_attempts';
   end if;
+  -- 10 wrong codes a day on one KEY stop further wrong guesses only; a
+  -- correct code always goes through (KEY numbers are public).
+  v_key_locked := (select count(*) from public.key_attempts a
+      where a.key_number = v_number and a.created_at > now() - interval '1 day') >= 10;
 
   select * into v_key from public.keys k where k.key_number = v_number for update;
   if not found then
+    if v_key_locked then
+      return 'too_many_attempts';
+    end if;
     insert into public.key_attempts (user_id, key_number) values (v_user, v_number);
     return 'wrong_code';
+  end if;
+  -- A deactivated KEY whose 15 days are up comes back as a new KEY.
+  if v_key.status = 'replaced'
+     and v_key.replaced_at <= now() - public.key_reactivate_after() then
+    perform public.reactivate_key(v_number, null);
+    select * into v_key from public.keys k where k.key_number = v_number;
   end if;
   if v_key.owner_id = v_user and v_key.status = 'registered' then
     return 'own_key';
@@ -55,6 +70,9 @@ begin
   elsif extensions.crypt(v_code, v_key.code_hash) = v_key.code_hash then
     return case when v_key.status = 'replaced' then 'key_replaced' else 'already_registered' end;
   else
+    if v_key_locked then
+      return 'too_many_attempts';
+    end if;
     insert into public.key_attempts (user_id, key_number) values (v_user, v_number);
     return 'wrong_code';
   end if;
@@ -64,6 +82,9 @@ begin
   where k.owner_id = v_user and k.status = 'registered'
   for update;
   if v_old is not null then
+    if v_mode = 'transfer' then
+      return 'transfer_has_key';
+    end if;
     if not coalesce(p_replace, false) then
       return 'has_key';
     end if;

@@ -425,3 +425,11 @@ verify_jwt = false
 # B22: the booklet QR address. Anyone who scans the booklet opens it.
 [functions.qr]
 verify_jwt = false
+
+# Push notifications: called by the database / server with x-push-secret,
+# not by a signed-in member.
+[functions.chat-notify]
+verify_jwt = false
+
+[functions.send-notification]
+verify_jwt = false

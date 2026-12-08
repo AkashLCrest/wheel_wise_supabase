@@ -10,7 +10,7 @@ a separate repo (`WheelUI`) and talks to this project through `src/lib/supabase.
 
 | Table | Holds |
 |---|---|
-| `profiles` | One row per member: `full_name`, `language` (chosen at sign-up, editable in Profile), `membership_id` (`WW100001`, …), `deleted_at` (set when the member deletes their account; soft delete), `deleted_email` (the deleted member's original email, kept for the team; the auth user's email is swapped for a placeholder so the email is free again), and the chat privacy settings `show_in_member_list` (off = left out of the Members list) and `allow_messages` (off = no messaging at all, both ways and in every chat: nobody can message them and they can't send messages; old messages stay visible), both on by default. Created automatically on sign-up by the `on_auth_user_created` trigger. Members can update only `full_name`, `language`, `show_in_member_list` and `allow_messages`. |
+| `profiles` | One row per member: `full_name`, `language` (chosen at sign-up, editable in Profile), `membership_id` (`WW100001`, …), `deleted_at` (set when the member deletes their account; soft delete), `deleted_email` (the deleted member's original email, kept for the team; the auth user's email is swapped for a placeholder so the email is free again), and the chat privacy settings `show_in_member_list` (off = left out of the Members list) and `allow_messages` (off = no messaging at all, both ways and in every chat: nobody can message them and they can't send messages; old messages stay visible), both on by default. Created automatically on sign-up by the `on_auth_user_created` trigger. `chat_notifications` (off = no push for new chat messages, default on). `email_notifications` (off = no notification emails, default on). Members can update only `full_name`, `language`, `show_in_member_list`, `allow_messages`, `chat_notifications` and `email_notifications`. |
 | `user_settings` | One row per member, one column per setting: `wheel_type` (`european` / `americanDoubleZero` / `tripleZero`), `display_style` (`standard` / `highContrast`), `last_number` (last selected pocket: `0`–`36`, `00`, `000`, or null), `show_clock_face` (clock face around the wheel on/off, default on), `updated_at`. The database rejects invalid values. Gives a member the same settings on every device. |
 | `teaching_progress` | One row per member: where they are in the Brain De Fogger™ lessons. `status` (`new` / `started` / `skipped` / `completed`; the app opens the lessons by itself after sign-in until they are completed or skipped), `lesson` and `step` (last step the member was on, 0-based), `done_lessons` (finished lessons, 0-based), `saved_at` (set by the app; the newer of the device copy and this row wins). Members can read, insert and update only their own row. |
 
@@ -52,7 +52,7 @@ process are placeholders until the client agrees them.
 
 ### Membership (App Store / Google Play)
 
-Membership is one auto-renewing subscription (Annual or Monthly) bought through the App Store or
+Membership is one auto-renewing monthly subscription (A$9.99) bought through the App Store or
 Google Play, and it belongs to the member's **WHEEL WISE account** (their email login), not to the
 phone. It follows the member to any device, and someone else who signs in on the same phone does
 not get it.
@@ -90,6 +90,23 @@ How a purchase becomes a membership:
    owner of the purchase it replaces (`linkedPurchaseToken`), and the old row becomes `replaced`. The app re-reads
    `get_my_membership()` on sign-in, on returning to the foreground and when the paid period ends.
 
+### App languages (A14)
+
+| Table | Holds |
+|---|---|
+| `app_languages` | Languages added **without an app release**: `code` (BCP-47 tag, e.g. `es`, `pt-BR`), `name` (the language's own name, shown in the language picker, e.g. `Español`), `catalog` (translations in the same shape as the app's `src/i18n/locales/en.json`; keys left out fall back to English, so a partial catalog is fine), `enabled` (off = draft, not sent to the app), `updated_at`. Anyone can read enabled rows (the sign-up screen needs them before sign-in); only the team adds or edits rows in the dashboard. |
+
+To add a language: Table editor → `app_languages` → insert a row with `code`, `name` and `catalog`
+(paste the translated JSON), then switch `enabled` on. The app downloads it on its next start, keeps
+a copy for offline use and lists it in the language picker (sign-up and Profile).
+
+**Rows today (27 Nov 2026):** `en` English, `fr` Français, `es` Español, all enabled, each a full
+copy of the app's bundled file (`src/i18n/locales/<code>.json`). These three languages are also
+**bundled in the app as the backup**: the app loads its own files first, so it works with no network
+or if Supabase is down. Editing a row here changes that text in the app without a release (only the
+keys you change; every other key keeps the bundled text). Copy any change back into the app's
+locale file before the next release, so the backup stays current.
+
 ### Booklet QR codes (B22, groundwork)
 
 | Table | Holds |
@@ -103,6 +120,108 @@ on that screen (after sign-in, and after membership for member screens). To repo
 code, edit its `target`: no app release and no reprint. Seeded with one placeholder,
 `booklet` → `BrainDeFogger`, plus `lesson1`…`lesson8` → `BrainDeFogger/1`…`/8` (one per
 Brain De Fogger™ lesson, address `…/functions/v1/qr?c=lesson3`); the real destinations are still to be agreed with the client.
+
+### KEY registration (item 22)
+
+Every physical WHEEL WISE™ KEY has a visible **KEY number** (`WK100001`, …; printed on the KEY and in
+its QR, quoted for Introduce a Friend referrals) and a concealed **12-digit registration code**
+(`0000 0000 0000`) under a scratch-off label. The code registers the KEY to a member's account once.
+
+| Table | Holds |
+|---|---|
+| `keys` | One row per KEY: `key_number`, `code_hash` (bcrypt hash of the registration code; the code itself is never stored), `status` (`unregistered` / `registered` / `replaced` = reported lost or damaged, permanently dead), `owner_id`, `registered_at`, `transfer_code_hash` + `transfer_expires_at` (open transfer code from `release_key()`), `replaced_at`, `replaced_by` (the KEY that replaced it), `replace_reason` (`lost` / `damaged`). A member holds at most one registered KEY. |
+| `key_events` | History of every registration, transfer, release, cancelled release and replacement (`kind`, `from_user`, `to_user`, `reason`), for the admin dashboard. |
+| `key_attempts` | Failed registration attempts, for the limits: 5 per account per hour, 10 per KEY per day. |
+
+Members can't read or write these tables directly; they use the RPCs below. Numbers come from the
+sequence `key_number_seq` (starts at 100001).
+
+**Creating KEYs for the printer:** an owner uses **Generate KEYs** in the admin dashboard
+(WheelUI_Web `/admin/keys/new`), which calls `admin_generate_key_batch(count, label, qr_base)`.
+Each batch (up to 250 KEYs, so the hashing stays inside the API's 8-second limit) is recorded in
+`key_batches` and the audit log, and its KEYs get `keys.batch_id`. The CSV downloads at once with
+the `key_number`, the `registration_code` (for the scratch-off label) and the `qr_url` to print as
+the KEY's QR. Send the CSV to the printer securely and delete local copies after printing. The QR
+contains only the KEY number, never the code.
+
+Codes are checked against `code_hash` (bcrypt). Since `20261208062822` each code is also stored
+encrypted in `keys.code_encrypted` with the Vault secret `key_code_secret`, so **owners** (not
+Support) can see it: `admin_reveal_key_code(key_number)` for one KEY and `admin_batch_codes(batch)`
+to download a batch's CSV again. Every reveal is written to `admin_audit_log`. The two test KEYs made before that were deleted on 8 Dec 2026, so every KEY has a stored code. Don't delete or rotate `key_code_secret`: the stored codes
+would become unreadable (registration itself would still work).
+
+The QR address must be the website's own domain plus `/k` (`https://<domain>/k?k=WK100001`): the
+website (WheelUI_Web `vercel.json`) redirects `/k` to the `qr` function, so it can be repointed
+without reprinting. Only a **test batch** (`key_batches.is_test`) may use the Supabase address;
+the database refuses it for real batches. `generate_keys()` still works in the
+SQL editor but doesn't record a batch; use the dashboard.
+
+Owners and Support list KEYs with `admin_find_keys(query, status, max_rows)` (all KEYs newest
+first; the optional query matches a KEY number, or the holder's email, name or membership ID), `admin_key_detail(key_number)` (holder, replacement links, history from
+`key_events`) and `admin_key_batches()` (status counts per batch).
+
+### Admin dashboard and chat moderation (Phase 2 tasks 6 and 9)
+
+- `admin_users`: who can sign in to the admin dashboard (WheelUI_Web `/admin`) and their role:
+  `owner` (full control, incl. administrator accounts) or `support` (members, KEYs, disputes, chat
+  moderation; no billing or settings). Both roles moderate chat. Administrator accounts are only
+  created by an owner in the dashboard (`admin-users` edge function, with a starting password); no
+  sign-up or email reset. Owners also set passwords, change roles (`set_admin_role`) and remove
+  administrators (`remove_admin`); the last owner can't be removed or demoted. First owner:
+  `wheeladmin@yopmail.com`, created directly in Supabase (test account; replace with a company
+  email before launch).
+- `admin_audit_log`: administrator account and role changes (`admin_audit_entries()`).
+- `chat_reports`, `chat_moderation_actions` (audit trail), `messages.moderation`, and the
+  `profiles.chat_*` columns (rules accepted, muted until, suspended, warning seen). Members use
+  `report_chat`, `accept_chat_rules`, `my_chat_status`, `acknowledge_chat_warning`; moderators use
+  `moderation_queue`, `moderation_report_context`, `moderate_report`, `lift_chat_restriction`,
+  `moderation_restricted_members`, `moderation_action_log`. The member's app hears about a mute,
+  suspension, lift or warning live (realtime on their own `profiles` row) and reloads `my_chat_status`.
+
+### Push notifications (Firebase Cloud Messaging)
+
+| Table / column | Holds |
+|---|---|
+| `push_tokens` | One row per device: `token` (FCM registration token), `user_id`, `platform` (`ios` / `android`), `created_at`, `updated_at`. A device belongs to whoever signed in on it last. Members can't read or write it directly; they use `register_push_token` / `unregister_push_token`. The edge functions delete tokens FCM reports as dead (app uninstalled, token expired). |
+| `profiles.chat_notifications` | Off = no push for new chat messages (default on). Members can update it. |
+| `profiles.email_notifications` | Off = no notification emails (default on). Members can update it (switch in Profile). Nothing sends emails yet; any future email sender must skip members with it off. |
+
+Every new chat message fires the `messages_notify_push` trigger, which calls the `chat-notify`
+edge function through `pg_net` (asynchronous, so sending never waits for it). The trigger reads
+two **Vault** secrets: `push_function_url` (`https://xgujbqsqipsuiibsmcvy.supabase.co/functions/v1`)
+and `push_webhook_secret` (same value as the edge-function secret `PUSH_WEBHOOK_SECRET`). If either
+is missing, no notification is sent and messaging still works.
+
+Chat notifications show only the sender's name and the kind of message ("Sent you a message /
+photo / video"), never the text. Each member gets them in their own language
+(`profiles.language`): English and French are built into `_shared/push.ts`; other languages use the
+`push` section of their `app_languages.catalog` (keys `chatText`, `chatImage`, `chatVideo`, plus any
+keys used with `send-notification`). Missing keys fall back to English.
+
+#### Membership notifications
+
+The database tells a member about their membership through `send-notification` (`data.type` =
+`membership`; tapping opens the Membership screen). Texts are the `membership*Title` / `membership*Body`
+keys in `_shared/push.ts` (and the `push` section of `app_languages` catalogs).
+
+| Notification | When |
+|---|---|
+| Renewed | `store_subscriptions_notify_push` trigger: `expires_at` moves on while the row is `active` (or it comes back to `active` from a payment problem) |
+| Payment problem | trigger: `active` → `grace_period` / `billing_retry` / `on_hold` |
+| Ending soon | pg_cron job `membership-reminders` (hourly, `send_membership_reminders()`): `active`, `auto_renew` off, ends within 3 days. Once per paid period (`store_subscriptions.expiry_reminder_for`) |
+| Expired | trigger: becomes `expired` after being active or in a payment problem |
+
+Nothing is sent for new purchases or buying again (the member is in the app), refunds, Google plan
+changes, deleted accounts, or "ending soon" / "expired" while another subscription keeps the member's
+access for longer. Uses the same Vault secrets as chat notifications.
+
+#### KEY notifications
+
+When a new holder claims a KEY with its transfer code, the `key_events_notify_transfer` trigger
+(`notify_key_transferred()`) tells the **previous holder** through `send-notification`: "Your KEY has
+been transferred" (`keyTransferredTitle` / `keyTransferredBody`, `{{number}}` = the KEY number;
+`data.type` = `key`, tapping opens My KEY). Nothing is sent to deleted accounts. Uses the same Vault
+secrets as chat notifications.
 
 ### Functions the app calls (RPC)
 
@@ -119,8 +238,15 @@ All require a signed-in member and act only on that member's own data.
 | `remove_conversation(conv)` | "Remove" (delete the chat for me): like `clear_conversation` and also sets `removed_at`, so the chat leaves the inbox until a new message arrives. Nothing is deleted. |
 | `delete_message(msg)` | Deletes one of the member's own messages for both people by setting `deleted_at` (soft delete: text, attachments and files are kept and can be retrieved; restore by clearing `deleted_at`). Refuses another member's message; does nothing if already deleted. |
 | `edit_message(msg, new_body)` | Edits the text (or image/video caption) of one of the member's own messages and sets `edited_at`. No time limit. Text is trimmed; a text message can't be emptied (an empty caption becomes null); max 1000 characters. Refuses another member's message, a deleted message, or while either member has blocked the other or has `allow_messages` off. Unchanged text does nothing. |
+| `register_push_token(p_token, p_platform)` | Saves this device's FCM token for the member (takes over the row if another account used the device before). |
+| `unregister_push_token(p_token)` | Removes this device's token if it is the member's (sign out, account deletion). |
 | `get_my_membership()` | The member's membership: `is_member`, `platform`, `product_id`, `plan_id`, `status`, `expires_at`, `auto_renew` from their best subscription (one with access first, then the latest expiry). No row = never subscribed. |
 | `delete_my_account()` | Soft-deletes the member and frees their email: sets `profiles.deleted_at`, saves the email in `profiles.deleted_email`, swaps the auth email for a placeholder (`deleted+<user id>@deleted.invalid`), bans their auth user so they can't sign in again, and ends their sessions. All their data stays (earlier chat messages remain visible to the other member). Deleted members are left out of `list_members()`. Signing up again with the same email creates a brand-new account; old data does not carry over. The team can restore the old account by clearing `profiles.deleted_at` and `auth.users.banned_until` and copying `deleted_email` back, only if no new account has taken that email. |
+
+| `register_key(p_key_number, p_code, p_replace, p_reason)` | Registers a KEY with its scratch-off code, claims a given-away KEY with its transfer code, or (with `p_replace` true and `p_reason` `lost` / `damaged`) registers a replacement and permanently deactivates the member's old KEY. Returns a word: `registered`, `replaced`, `transferred`, `has_key` (member already holds another KEY: ask if this one replaces it), `own_key`, `already_registered` (right code, KEY already held by someone else), `key_replaced`, `wrong_code` (counted), `invalid_format`, `too_many_attempts`. KEY numbers and codes are accepted with spaces, dashes or lower case. |
+| `release_key()` | The KEY holder gives it away: returns a new one-time 12-digit `transfer_code` (shown once, valid 30 days) and `expires_at`. The KEY stays theirs until the new holder enters the code; calling again replaces the code. Membership and rewards stay with the previous holder. |
+| `cancel_key_release()` | Cancels the open transfer code. |
+| `get_my_key()` | The member's registered KEY: `key_number`, `registered_at`, `release_expires_at` (set while a transfer code is open). No row = none. |
 
 Block and unblock are plain insert/delete on `blocked_members` (no RPC).
 
@@ -129,8 +255,7 @@ Internal helpers used by the security rules: `is_conversation_member(conv)`,
 `is_messaging_off_in_conversation(conv)` (either member has `allow_messages` off: no sends, uploads or edits),
 `conversation_cleared_at(conv)` (members read only messages after their own `cleared_at`).
 
-Not created yet, because the client hasn't agreed the rules: QR/booklet links, ordering,
-push notifications.
+Not created yet, because the client hasn't agreed the rules: ordering.
 
 ## Migrations
 
@@ -165,6 +290,21 @@ All schema changes live in `supabase/migrations/` and are applied in filename or
 | `20261125100531_membership_store_subscriptions.sql` | applied (25 Nov 2026), membership linked to the member's account: `store_subscriptions` (verified App Store / Google Play subscriptions, members read their own, only the edge functions write), `store_events` (store notification log, service role only) and `get_my_membership()` |
 | `20261126075858_qr_links.sql` | applied (26 Nov 2026), booklet QR groundwork: `qr_links` (where each printed QR code goes, public read, team edits in the dashboard), seeded with the placeholder `booklet` → `BrainDeFogger` |
 | `20261126113257_qr_links_lessons.sql` | applied (26 Nov 2026), adds booklet QR codes `lesson1`…`lesson8` → `BrainDeFogger/1`…`/8` (each opens one Brain De Fogger™ lesson) |
+| `20261127075704_app_languages.sql` | applied (27 Nov 2026), `app_languages`: translations the app downloads at start-up so a language can be added or corrected without a release (public read of enabled rows, team edits in the dashboard) |
+| `20261130110019_push_notifications.sql` | applied (30 Nov 2026), push notifications: `push_tokens`, `register_push_token()` / `unregister_push_token()`, `profiles.chat_notifications`, and the `messages_notify_push` trigger that calls `chat-notify` through `pg_net` |
+| `20261130110601_pg_net_extensions_schema.sql` | applied (30 Nov 2026), moves `pg_net` from `public` to the `extensions` schema |
+| `20261201064045_membership_notifications.sql` | applied (1 Dec 2026), membership push notifications (renewed, payment problem, ending soon, expired); adds `store_subscriptions.expiry_reminder_for`, `send_membership_push()`, `send_membership_reminders()`, the `store_subscriptions_notify_push` trigger and the hourly pg_cron job `membership-reminders` |
+| `20261202091502_profiles_email_notifications.sql` | applied (2 Dec 2026), adds `profiles.email_notifications` (member's email notification switch, default on) |
+| `20261207070121_key_registration.sql` | applied (7 Dec 2026), KEY registration: `keys`, `key_events`, `key_attempts`, `key_number_seq`, `generate_keys()` (team), `register_key()`, `release_key()`, `cancel_key_release()`, `get_my_key()` and the helpers `random_digits()` / `format_key_code()` |
+| `20261207102125_key_transfer_notification.sql` | applied (7 Dec 2026), push to the previous holder when a KEY is transferred: `notify_key_transferred()` and the `key_events_notify_transfer` trigger |
+| `20261208043159_chat_moderation.sql` | applied (8 Dec 2026), chat safety: reports (`report_chat`), reported message hidden until reviewed, community rules before the first message, mute / suspend / warn, moderator functions and audit log |
+| `20261208044211_chat_moderation_dashboard.sql` | applied (8 Dec 2026), for the dashboard: `moderation_restricted_members()`, `moderation_action_log()`, moderators may open photos/videos in a report's context |
+| `20261208045954_admin_roles.sql` | applied (8 Dec 2026), admin accounts and roles: `admin_users` (owner / support, replaces `chat_moderators`), `admin_audit_log`, `admin_role()`, `is_owner()`, `list_admins()`, `set_admin_role()`, `remove_admin()`, `admin_audit_entries()`, `find_user_id_by_email()` (service role) |
+| `20261208061517_admin_keys.sql` | applied (8 Dec 2026), KEYs in the admin dashboard: `key_batches`, `keys.batch_id`, `is_admin()`, `admin_generate_key_batch()` (owner), `admin_key_batches()`, `admin_find_keys()`, `admin_key_detail()` |
+| `20261208062401_admin_keys_list.sql` | applied (8 Dec 2026), `admin_find_keys(query, status, max_rows)` lists every KEY by default with an optional status filter (replaces `admin_find_keys(text)`) |
+| `20261208062822_key_codes_viewable.sql` | applied (8 Dec 2026), owners can see registration codes: Vault secret `key_code_secret`, `keys.code_encrypted`, `generate_keys()` stores the encrypted code, `admin_reveal_key_code()`, `admin_batch_codes()` (both owner only, logged); `code_stored` in `admin_find_keys()` / `admin_key_detail()` |
+| `20261208064141_key_qr_test_batches.sql` | applied (8 Dec 2026), test batches (`key_batches.is_test`; only they may use the Supabase QR address), `admin_generate_key_batch(count, label, qr_base, test)`, `is_test` in `admin_key_batches()`, `qr_base` / `is_test` in `admin_key_detail()` batch |
+| `20261208080240_chat_moderation_live_status.sql` | applied (8 Dec 2026), a moderator's action reaches the member's app live: `profiles` joins the realtime publication (members see only their own row), and a warning touches the member's profile so the app reloads `my_chat_status()` |
 
 File version numbers match the project's migration history, so `supabase migration list`
 shows local and remote in step.
@@ -180,22 +320,26 @@ supabase db push                  # apply to the remote project
 
 Never edit a migration that has already been applied. Add a new one instead.
 
-## Edge functions (membership)
+## Edge functions
 
 Source in `supabase/functions/` (shared code in `_shared/`). Deploy with
-`supabase functions deploy <name>`; `config.toml` turns the platform JWT check off for the two
-webhooks, which are called by Apple / Google rather than a signed-in member.
+`supabase functions deploy <name>`; `config.toml` turns the platform JWT check off for the
+functions that are not called by a signed-in member (store webhooks, `qr`, push).
 
 | Function | Called by | Does |
 |---|---|---|
 | `verify-purchase` | the app, with the member's session (JWT check on) | Checks a purchase with Apple / Google and links it to the member. Body `{ platform: 'apple', transactionId }` or `{ platform: 'google', productId, purchaseToken }`. Replies `{ result }`: `verified`, `other_account`, `not_found` or `wrong_product`. |
 | `apple-notifications` | App Store Server Notifications V2 | Updates the subscription a notification is about. |
 | `google-notifications` | Google Play Real-time developer notifications (Pub/Sub push) | Same for Google; refunds (voided purchases) mark the row `revoked`. |
-| `qr` | anyone scanning a booklet QR (JWT check off) | `GET ?c=<code>`: redirects to the code's `qr_links.target` (a web address, or `wheelwise://qr/<code>` for an app screen). Unknown code: "not active yet" page. |
+| `chat-notify` | the `messages_notify_push` trigger (JWT check off; header `x-push-secret`) | Body `{ message_id }`. Sends a push to the chat's other members, except deleted accounts and members with `chat_notifications` off. Data for the app: `type: 'chat'`, `conversation_id`, `sender_id`, `sender_name`, `sender_membership_id`. |
+| `send-notification` | the server / team only (JWT check off; header `x-push-secret`) | Any other notification. Body `{ user_ids: [...up to 500], title_key, body_key, params }` (texts translated per member from the `push` keys) or `{ user_ids, title, body }` (same text for everyone), plus optional `data` (strings; the app reads `data.type`). Replies `{ sent, failed, removed }`. |
+| `admin-users` | the admin dashboard, with an owner's session (JWT check on; CORS) | `{ action: 'add', email, role: 'owner' \| 'support', fullName?, password }`: creates the account with that password (hidden from the members' list, messages off) or gives an existing account the role (keeps its password); replies `{ result: 'created' \| 'granted' }`. `{ action: 'set_password', userId, password }`: new password for an administrator (only administrator accounts). Errors `not_owner`, `already_admin`, `not_admin`, `invalid_email`, `invalid_role`, `weak_password`. Logged in `admin_audit_log`. |
+| `qr` | anyone scanning a booklet QR (JWT check off) | `GET ?c=<code>`: redirects to the code's `qr_links.target` (a web address, or `wheelwise://qr/<code>` for an app screen). `GET ?k=<KEY number>` (a KEY's QR): redirects to `wheelwise://key/<number>`, which opens KEY registration in the app with the number filled in. Unknown code: "not active yet" page. |
 
 The webhooks never trust the notification itself: they only use it to find which subscription
 changed, then read its current state from Apple / Google's API. A forged call can't grant or
-change a membership. Their URLs also carry a secret (`?secret=<STORE_WEBHOOK_SECRET>`).
+change a membership. The Google URL also carries a secret (`?secret=<STORE_WEBHOOK_SECRET>`); the
+Apple URL doesn't need one.
 
 ### Secrets (Dashboard → Edge Functions → Secrets, or `supabase secrets set`)
 
@@ -204,22 +348,23 @@ change a membership. Their URLs also carry a secret (`?secret=<STORE_WEBHOOK_SEC
 | `APPLE_ISSUER_ID` | App Store Connect → Users and Access → Integrations → In-App Purchase: Issuer ID |
 | `APPLE_KEY_ID` | the In-App Purchase key's Key ID (same page; generate a key if there is none) |
 | `APPLE_PRIVATE_KEY` | full contents of the downloaded `SubscriptionKey_<KEY_ID>.p8` |
-| `APPLE_BUNDLE_ID` | the iOS app's bundle id, `com.wheelwise.app` (must match the app in App Store Connect) |
+| `APPLE_BUNDLE_ID` | the iOS app's bundle id (must match the app in App Store Connect): `com.crest.wheelwise.demo` while testing in Crest's demo account, `com.wheelwise.app` in the client's account (see WheelUI `docs/STORE_ACCOUNTS.md`) |
 | `GOOGLE_SERVICE_ACCOUNT_JSON` | full JSON key of a Google Cloud service account with the Google Play Android Developer API enabled, invited in Play Console → Users and permissions with *View financial data* and *Manage orders and subscriptions* |
-| `GOOGLE_PACKAGE_NAME` | the Android application id (`com.wheelwise.app`) |
-| `STORE_WEBHOOK_SECRET` | a long random string (e.g. `openssl rand -hex 32`), also put in both webhook URLs |
+| `GOOGLE_PACKAGE_NAME` | the Android application id: `com.crest.wheelwise.demo` (demo account), `com.wheelwise.app` (client's account) |
+| `STORE_WEBHOOK_SECRET` | a long random string (e.g. `openssl rand -hex 32`), also put in the Google webhook URL |
+| `FCM_SERVICE_ACCOUNT` | full JSON key of the Firebase project's service account (Firebase → Project settings → Service accounts → Generate new private key). Currently the `wheelwise-dev` project. |
+| `PUSH_WEBHOOK_SECRET` | a long random string; the same value must be in Vault as `push_webhook_secret` (the trigger sends it in `x-push-secret`) |
 
 `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` are provided automatically.
 
 ### Store setup
 
-- **Products**: create the auto-renewable subscriptions `com.wheelwise.membership.annual` and
-  `com.wheelwise.membership.monthly` in App Store Connect (one subscription group) and Google Play
-  Console (each with one base plan). The ids must match `_shared/products.ts` and the app's
+- **Products**: create the auto-renewable subscription `com.wheelwise.membership.monthly` in App
+  Store Connect (one subscription group) and Google Play Console (one monthly base plan). The ids must match `_shared/products.ts` and the app's
   `src/constants/membership.ts`.
 - **Apple notifications**: App Store Connect → the app → App Information → App Store Server
   Notifications → Version 2, production and sandbox URL:
-  `https://xgujbqsqipsuiibsmcvy.supabase.co/functions/v1/apple-notifications?secret=<STORE_WEBHOOK_SECRET>`
+  `https://xgujbqsqipsuiibsmcvy.supabase.co/functions/v1/apple-notifications`
 - **Google notifications**: create a Pub/Sub topic, grant
   `google-play-developer-notifications@system.gserviceaccount.com` *Pub/Sub Publisher* on it, add a
   **push** subscription to
@@ -246,7 +391,9 @@ and the `ensure_rls` event trigger come from Supabase's project setup, not from 
 
 Refresh check: each file's definition matches `pg_get_functiondef()` / `pg_get_triggerdef()`
 on the live database (last checked 19 Nov 2026; `delete_my_account` re-checked 23 Nov 2026;
-`get_my_membership` and `store_subscriptions_updated_at` added 25 Nov 2026).
+`get_my_membership` and `store_subscriptions_updated_at` added 25 Nov 2026;
+`register_push_token`, `unregister_push_token`, `notify_new_message` and `messages_notify_push`
+added 30 Nov 2026).
 
 ## Claude Code
 

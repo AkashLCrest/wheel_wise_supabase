@@ -87,8 +87,8 @@ export function safeEqual(a: string, b: string): boolean {
 }
 
 /**
- * Store webhooks are called by Apple / Google, not by a signed-in member, so
- * the URL carries a secret: .../apple-notifications?secret=<STORE_WEBHOOK_SECRET>.
+ * The Google webhook is called by Pub/Sub, not by a signed-in member, so
+ * its URL carries a secret: .../google-notifications?secret=<STORE_WEBHOOK_SECRET>.
  * (The handlers also never trust the notification body: they re-read the
  * subscription from the store.)
  */

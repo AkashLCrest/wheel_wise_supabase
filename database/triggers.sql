@@ -12,5 +12,14 @@ CREATE TRIGGER store_subscriptions_updated_at BEFORE UPDATE ON public.store_subs
 -- Order the chat inbox by latest message.            (20261119040231_member_chat)
 CREATE TRIGGER messages_touch_conversation AFTER INSERT ON public.messages FOR EACH ROW EXECUTE FUNCTION touch_conversation();
 
+-- Push notification for each new chat message.     (20261130110019_push_notifications)
+CREATE TRIGGER messages_notify_push AFTER INSERT ON public.messages FOR EACH ROW EXECUTE FUNCTION notify_new_message();
+
+-- Membership push notifications (renewed, payment problem, expired). (20261201064045_membership_notifications)
+CREATE TRIGGER store_subscriptions_notify_push AFTER UPDATE ON public.store_subscriptions FOR EACH ROW WHEN (((old.status IS DISTINCT FROM new.status) OR (old.expires_at IS DISTINCT FROM new.expires_at))) EXECUTE FUNCTION notify_membership_change();
+
+-- Push to the previous holder when a KEY is transferred. (20261207102125_key_transfer_notification)
+CREATE TRIGGER key_events_notify_transfer AFTER INSERT ON public.key_events FOR EACH ROW WHEN ((new.kind = 'transferred'::text)) EXECUTE FUNCTION notify_key_transferred();
+
 -- Event trigger (Supabase-managed, not in our migrations): ensure_rls runs
 -- public.rls_auto_enable() on every CREATE TABLE so new public tables get RLS.

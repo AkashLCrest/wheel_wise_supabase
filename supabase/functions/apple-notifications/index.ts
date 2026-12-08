@@ -4,30 +4,23 @@
 //
 // Set in App Store Connect → App → App Information → App Store Server
 // Notifications (production and sandbox URL, Version 2):
-//   https://<project>.supabase.co/functions/v1/apple-notifications?secret=<STORE_WEBHOOK_SECRET>
+//   https://<project>.supabase.co/functions/v1/apple-notifications
 //
-// verify_jwt is off (Apple doesn't send a Supabase session). The notification
-// is only used to learn WHICH subscription changed; its current state is then
-// read from the App Store Server API, so a forged notification can't grant or
-// change anything.
+// verify_jwt is off (Apple doesn't send a Supabase session) and no URL secret
+// is needed: the notification is only used to learn WHICH subscription
+// changed; its current state is then read from the App Store Server API with
+// our In-App Purchase key, so a forged notification can't grant or change
+// anything.
 //
 // Replies 200 once handled (or deliberately ignored); 500 makes Apple retry.
 import { fetchAppleSubscription } from '../_shared/apple.ts';
 import { logEvent, saveFromNotification } from '../_shared/db.ts';
 import { StoreNotFoundError, WrongProductError } from '../_shared/types.ts';
-import {
-  decodeJwsPayload,
-  hasWebhookSecret,
-  json,
-  requireEnv,
-} from '../_shared/util.ts';
+import { decodeJwsPayload, json, requireEnv } from '../_shared/util.ts';
 
 Deno.serve(async req => {
   if (req.method !== 'POST') {
     return json({ error: 'method_not_allowed' }, 405);
-  }
-  if (!hasWebhookSecret(req)) {
-    return json({ error: 'unauthorized' }, 401);
   }
 
   let notification: any;

@@ -1,6 +1,6 @@
 -- public.record_referral(p_user uuid, p_key_number text)
 --
--- Internal: Introduce a Friend check + insert, shared by apply_referral (APP)
+-- Internal: Referral check + insert, shared by apply_referral (APP)
 -- and handle_new_user (KEY number given at sign-up). Returns applied |
 -- invalid_format | not_found | own_key | already_referred | too_late.
 --

@@ -1,6 +1,6 @@
 -- public.apply_referral(p_key_number text)
 --
--- RPC: Introduce a Friend from the app (Introduce a Friend screen). The member
+-- RPC: Referral from the app (Referral screen). The member
 -- gives their referrer's visible KEY number. Returns applied | invalid_format
 -- | not_found | own_key | already_referred | too_late (member already has a
 -- store subscription). The checks are in record_referral.

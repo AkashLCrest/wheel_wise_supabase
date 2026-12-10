@@ -162,7 +162,7 @@ export async function fetchAppleSubscription(
   };
 }
 
-/** Introduce a Friend: the promotional offer set up in App Store Connect (Free, 1 month). */
+/** Referral: the promotional offer set up in App Store Connect (Free, 1 month). */
 export const REFERRAL_OFFER_ID = 'referral_free_month';
 
 /**

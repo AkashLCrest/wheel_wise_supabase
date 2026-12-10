@@ -1,6 +1,6 @@
 -- public.admin_referrals(p_filter text default 'pending', p_query text default '')
 --
--- Owner + Support: Introduce a Friend introductions for the dashboard
+-- Owner + Support: referrals for the dashboard
 -- (filter: pending | earned | redeemed | cancelled | all; query: KEY number,
 -- name, email, membership ID). Latest 200.
 --

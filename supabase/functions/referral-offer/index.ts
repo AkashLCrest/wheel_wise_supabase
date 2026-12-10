@@ -1,4 +1,4 @@
-// referral-offer: Introduce a Friend on iPhone / iPad. The member taps
+// referral-offer: Referral on iPhone / iPad. The member taps
 // "Claim your free month"; this claims one of their earned months
 // (claim_referral_offer) and signs Apple's promotional offer
 // 'referral_free_month' (Free, 1 month) for their subscription. The app then

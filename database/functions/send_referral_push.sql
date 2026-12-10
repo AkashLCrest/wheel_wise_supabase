@@ -2,7 +2,7 @@
 --
 -- Internal: a referral push notification to one member through
 -- send-notification (texts in _shared/push.ts; data.type 'referral' opens
--- Introduce a Friend). Skips deleted accounts.
+-- Referral). Skips deleted accounts.
 --
 -- Created in migration: 20261210042224_referral_notifications
 -- Reference copy (as created in the migration). Do not apply this file;

@@ -177,7 +177,7 @@ function oneMonthSeconds(iso: string): number {
 }
 
 /**
- * Introduce a Friend: moves the next billing date of an active subscription
+ * Referral: moves the next billing date of an active subscription
  * one calendar month later (the member keeps access, isn't charged for it).
  * Re-reads the subscription first: Google refuses the deferral if the etag is
  * stale, so a parallel run can't add the same month twice. Returns the new

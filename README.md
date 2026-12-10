@@ -124,7 +124,7 @@ Brain De Fogger™ lesson, address `…/functions/v1/qr?c=lesson3`); the real de
 ### KEY registration (item 22)
 
 Every physical WHEEL WISE™ KEY has a visible **KEY number** (`WK100001`, …; printed on the KEY and in
-its QR, quoted for Introduce a Friend referrals) and a concealed **12-digit registration code**
+its QR, quoted for Referral referrals) and a concealed **12-digit registration code**
 (`0000 0000 0000`) under a scratch-off label. The code registers the KEY to a member's account once.
 
 | Table | Holds |
@@ -191,7 +191,7 @@ account at once (the member doesn't need its scratch-off code), both KEYs' histo
 is logged as `key_replaced_free` and the member gets a push. Nothing on the member's account
 (membership, renewal date, loyalty, referrals) changes.
 
-### Introduce a Friend (referral rewards)
+### Referral rewards
 
 Approved by Sam (Dec 2026), subject to testing on both platforms. A new member gives the
 referrer's visible KEY number; once **both** the new member's qualifying KEY purchase and their
@@ -291,7 +291,7 @@ secrets as chat notifications.
 #### Referral notifications
 
 The database tells the **referrer** about their introductions through `send-notification`
-(`send_referral_push()`, `data.type` = `referral`, tapping opens Introduce a Friend). The friend is
+(`send_referral_push()`, `data.type` = `referral`, tapping opens Referral). The friend is
 never named. Nothing is sent for cancelled introductions or to deleted accounts.
 
 | Notification | Keys | When |
@@ -331,7 +331,7 @@ All require a signed-in member and act only on that member's own data.
 | `object_key_transfer(p_request)` | The holder keeps the KEY: the request becomes `objected` and the requester is notified. |
 | `cancel_key_transfer_request()` | The requester withdraws their open request. |
 | `get_my_transfer_request()` | The requester's latest request (`id`, `key_number`, `status`, `created_at`, `objection_ends_at`, `decided_at`) while it is `pending`, or for 14 days after it was `objected`, `rejected` or `closed`. No row = nothing to show. |
-| `apply_referral(p_key_number)` | Introduce a Friend from the Introduce a Friend screen (a number given at sign-up is recorded by `handle_new_user` from the `referral_key` sign-up metadata; a wrong one is skipped without blocking sign-up): the referrer's visible KEY number. Returns `applied`, `invalid_format`, `not_found` (no registered KEY with that number, or its holder deleted their account), `own_key`, `already_referred` (the member already has a referrer), `too_late` (the member already has a store subscription). A KEY the member registered before applying still counts. |
+| `apply_referral(p_key_number)` | Referral from the Referral screen (a number given at sign-up is recorded by `handle_new_user` from the `referral_key` sign-up metadata; a wrong one is skipped without blocking sign-up): the referrer's visible KEY number. Returns `applied`, `invalid_format`, `not_found` (no registered KEY with that number, or its holder deleted their account), `own_key`, `already_referred` (the member already has a referrer), `too_late` (the member already has a store subscription). A KEY the member registered before applying still counts. |
 | `get_my_referrals()` | The member's referral picture (jsonb): `referred_by` (KEY number), `pending_months`, `earned_months` (incl. redeemed), `redeemed_months`, `outstanding_months` (earned, not redeemed) and `introductions` (`state`, `months`, `key_confirmed`, `charge_confirmed`, `hold_until`, `redeemed_at`, `created_at`; no names). Cancelled ones are listed with `state` `cancelled` and no reason, and left out of the totals. |
 
 Block and unblock are plain insert/delete on `blocked_members` (no RPC).
@@ -396,7 +396,7 @@ All schema changes live in `supabase/migrations/` and are applied in filename or
 | `20261208103851_key_reactivation_paused.sql` | applied (8 Dec 2026), pauses the 15-day reactivation (Sam: a replaced KEY can't be registered again): unschedules `reactivate-keys`, `register_key()` no longer reactivates (code kept, commented out) |
 | `20261208104309_key_transfer_requests.sql` | applied (8 Dec 2026), transfer requests when the holder is unavailable: table `key_transfer_requests`, `request_key_transfer()`, `object_key_transfer()`, `cancel_key_transfer_request()`, `get_my_transfer_request()`, `get_my_key()` gains `request_*`, `admin_key_transfer_requests()`, `admin_decide_key_transfer()` (Owner + Support, logged), helper `send_key_push()`, trigger `keys_close_transfer_requests`; key events `transfer_requested` / `transfer_objected` / `transfer_rejected` / `transfer_cancelled` |
 | `20261208110453_key_free_replacement.sql` | applied (8 Dec 2026), free replacement for a defective KEY: `replace_reason` allows `defective`, `admin_replace_key()` (Owner + Support, logged as `key_replaced_free`, push to the member) |
-| `20261208111617_referrals.sql` | applied (8 Dec 2026), Introduce a Friend: `referrals` table, `apply_referral()`, `get_my_referrals()`, triggers `referrals_set_hold`, `key_events_referral`, `store_subscriptions_referral` |
+| `20261208111617_referrals.sql` | applied (8 Dec 2026), Referral: `referrals` table, `apply_referral()`, `get_my_referrals()`, triggers `referrals_set_hold`, `key_events_referral`, `store_subscriptions_referral` |
 | `20261208114025_referral_at_signup.sql` | applied (8 Dec 2026), the sign-up form's KEY number (`referral_key` metadata) is recorded by `handle_new_user`; shared checks in `record_referral()` (internal) |
 | `20261208115219_referral_cancellations.sql` | applied (8 Dec 2026), a pending introduction is cancelled on refund (`store_subscriptions_referral_refund`) or account deletion (`profiles_referral_deleted`); `get_my_referrals()` lists cancelled ones |
 | `20261208115423_admin_referrals.sql` | applied (8 Dec 2026), dashboard Referrals page: `admin_referrals()` (Owner + Support), `admin_cancel_referral()` (Owner + Support), `admin_set_referral_months()` and `admin_mark_referral_redeemed()` (Owner), all logged in `admin_audit_log` |
@@ -432,8 +432,8 @@ functions that are not called by a signed-in member (store webhooks, `qr`, push)
 | `chat-notify` | the `messages_notify_push` trigger (JWT check off; header `x-push-secret`) | Body `{ message_id }`. Sends a push to the chat's other members, except deleted accounts and members with `chat_notifications` off. Data for the app: `type: 'chat'`, `conversation_id`, `sender_id`, `sender_name`, `sender_membership_id`. |
 | `send-notification` | the server / team only (JWT check off; header `x-push-secret`) | Any other notification. Body `{ user_ids: [...up to 500], title_key, body_key, params }` (texts translated per member from the `push` keys) or `{ user_ids, title, body }` (same text for everyone), plus optional `data` (strings; the app reads `data.type`). Replies `{ sent, failed, removed }`. |
 | `admin-users` | the admin dashboard, with an owner's session (JWT check on; CORS) | `{ action: 'add', email, role: 'owner' \| 'support', fullName?, password }`: creates the account with that password (hidden from the members' list, messages off) or gives an existing account the role (keeps its password); replies `{ result: 'created' \| 'granted' }`. `{ action: 'set_password', userId, password }`: new password for an administrator (only administrator accounts). Errors `not_owner`, `already_admin`, `not_admin`, `invalid_email`, `invalid_role`, `weak_password`. Logged in `admin_audit_log`. |
-| `apply-referral-months` | pg_cron job `referral-apply-google` (JWT check off; header `x-push-secret`) | Introduce a Friend on Android: defers each earned month onto the referrer's active Google subscription and marks it applied. Replies `{ applied, failed }`. |
-| `referral-offer` | the app, with the member's session (JWT check on) | Introduce a Friend on iPhone / iPad: claims an earned month and signs the `referral_free_month` promotional offer (In-App Purchase key). Replies `{ result: 'ok', productId, offerId, jws }` or `{ result: 'nothing_to_claim' \| 'no_subscription' \| 'offer_pending' }`. |
+| `apply-referral-months` | pg_cron job `referral-apply-google` (JWT check off; header `x-push-secret`) | Referral on Android: defers each earned month onto the referrer's active Google subscription and marks it applied. Replies `{ applied, failed }`. |
+| `referral-offer` | the app, with the member's session (JWT check on) | Referral on iPhone / iPad: claims an earned month and signs the `referral_free_month` promotional offer (In-App Purchase key). Replies `{ result: 'ok', productId, offerId, jws }` or `{ result: 'nothing_to_claim' \| 'no_subscription' \| 'offer_pending' }`. |
 | `qr` | anyone scanning a booklet QR (JWT check off) | `GET ?c=<code>`: redirects to the code's `qr_links.target` (a web address, or `wheelwise://qr/<code>` for an app screen). `GET ?k=<KEY number>` (a KEY's QR): redirects to `wheelwise://key/<number>`, which opens KEY registration in the app with the number filled in. Unknown code: "not active yet" page. |
 
 The webhooks never trust the notification itself: they only use it to find which subscription
@@ -471,11 +471,11 @@ Apple URL doesn't need one.
   `https://xgujbqsqipsuiibsmcvy.supabase.co/functions/v1/google-notifications?secret=<STORE_WEBHOOK_SECRET>`,
   then Play Console → Monetization setup → Real-time developer notifications → that topic
   (use "Send test notification"; it shows in `store_events` as `TEST`).
-- **Introduce a Friend (Apple)**: on the subscription in App Store Connect → Subscription Prices →
+- **Referral (Apple)**: on the subscription in App Store Connect → Subscription Prices →
   Promotional Offers, create offer id **`referral_free_month`**: type *Free*, duration *1 month*.
   The id must match `REFERRAL_OFFER_ID` in `_shared/apple.ts`. Signed with the same In-App Purchase
   key (`APPLE_KEY_ID` / `APPLE_PRIVATE_KEY`).
-- **Introduce a Friend (Google)**: nothing to create; the service account needs *Manage orders and
+- **Referral (Google)**: nothing to create; the service account needs *Manage orders and
   subscriptions* (already required) for the deferral.
 - **Testing**: Apple sandbox / TestFlight purchases and Google licence-tester purchases work
   against the same functions; they are saved with `environment = 'sandbox'`.

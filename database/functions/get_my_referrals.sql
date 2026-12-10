@@ -1,6 +1,6 @@
 -- public.get_my_referrals()
 --
--- RPC: the member's Introduce a Friend picture as jsonb: referred_by (the KEY
+-- RPC: the member's Referral picture as jsonb: referred_by (the KEY
 -- number that introduced them, or null), pending_months, earned_months (ever
 -- earned, incl. redeemed), redeemed_months, outstanding_months (earned, not yet
 -- redeemed) and introductions (state, months, key_confirmed, charge_confirmed,

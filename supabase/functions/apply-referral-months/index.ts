@@ -1,4 +1,4 @@
-// apply-referral-months: Introduce a Friend on Android. Adds each earned
+// apply-referral-months: Referral on Android. Adds each earned
 // complimentary month to the referrer's active Google Play subscription by
 // deferring its next billing date one calendar month
 // (purchases.subscriptionsv2.defer), then marks the month applied

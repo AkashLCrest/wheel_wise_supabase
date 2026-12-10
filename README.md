@@ -43,12 +43,14 @@ The rules for privacy controls, reporting and moderation are still to be agreed 
 
 | Table | Holds |
 |---|---|
-| `feedback` | One row per message a member sends from the Feedback screen: `topic` (`bug` / `idea` / `wheel` / `teaching` / `other`), `rating` (1–5, drawn as wheels in the app), `message` (max 2000 chars, cannot be empty), `language` and `platform` at send time, `status` (`new` / `reviewed` / `closed`), `created_at`. |
+| `feedback` | One row per structured survey sent from the Feedback screen (Sam, Dec 2026). 1–5 scales: `app_ease`, `key_ease` (only when `key_used`), `method_understanding`, `educational_benefit`. Choices: `aha_time` (`first_session` / `first_day` / `first_week` / `longer` / `not_yet`), `editions` (`european` / `american` / `triple_zero`, several allowed), `play_type` (`practice` / `real_money` / `both` / `prefer_not`), `outcome` (`gain` / `loss` / `break_even` / `prefer_not`, real-money play only), `time_spent` and `spend` (ranges, spend in A$ or equivalent, both with `prefer_not`). `message` = suggestions (max 2000). `consent_at` = agreed to anonymised, aggregated use (required). Plus `language`, `platform`, `status` (`new` / `reviewed` / `closed`), `created_at`. Rows with a `topic` + `rating` are from the older simple form (Nov 2026) and are kept. |
 
-Members can only **insert** their own feedback; they cannot read, edit or delete it. The team reviews
-it in the Supabase dashboard (Table editor → `feedback`, filter `status = new`) and updates
-`status` there. No screenshot attachments yet (would need a storage bucket). Topics and the review
-process are placeholders until the client agrees them.
+Every answer is optional, but at least one is required, plus consent. Any signed-in user (member or
+not) can **insert** their own feedback; nobody can read, edit or delete it from the app. The team
+reviews it in the admin dashboard (`WheelUI_Web` → Feedback) through `admin_feedback(status)`, which
+returns the answers **without who sent them**, and `admin_set_feedback_status(id, status)`.
+`user_id` stays in the table (de-duplication, account deletion) but is never shown. Feedback is
+**admin-only**: nothing (in particular no reported gains or losses) is shown publicly or in the app.
 
 ### Membership (App Store / Google Play)
 
@@ -403,6 +405,8 @@ All schema changes live in `supabase/migrations/` and are applied in filename or
 | `20261210040323_referral_one_month.sql` | applied (10 Dec 2026), every introduction earns exactly 1 month (`months = 1` check); `admin_set_referral_months()` dropped |
 | `20261210042224_referral_notifications.sql` | applied (10 Dec 2026), push to the referrer: friend used their KEY number and 30-day hold started (`referrals_notify_push` trigger, `notify_referral_change()`), month earned (hourly pg_cron job `referral-earned`, `send_referral_earned_pushes()`, once per introduction via `referrals.earned_notified_at`); helper `send_referral_push()` (data.type `referral`) |
 | `20261210045337_referral_store_rewards.sql` | applied (10 Dec 2026), applying months in the stores and KEY checkout: `referrals.offer_claimed_at`; `referral_mark_applied()`, `referral_months_due_google()`, `run_referral_apply_google()` + hourly pg_cron job `referral-apply-google`; Apple `claim_referral_offer()` + trigger `store_subscriptions_referral_offer` (`referral_offer_redeemed()`); `notify_membership_change()` skips "renewed" after a deferral; platform wording in `send_referral_earned_pushes()`; `record_checkout_referral()`, `link_checkout_referral()`, `handle_new_user()` links checkout introductions |
+| `20261210085738_structured_feedback.sql` | applied (10 Dec 2026), the Feedback screen becomes the structured survey: new `feedback` answer columns + `consent_at`, old `topic`/`rating`/`message` optional; `admin_feedback()` (anonymised) and `admin_set_feedback_status()` for the dashboard |
+| `20261210092019_feedback_spend_aud.sql` | applied (10 Dec 2026), `feedback.spend` ranges are in A$ (column comment only) |
 
 File version numbers match the project's migration history, so `supabase migration list`
 shows local and remote in step.

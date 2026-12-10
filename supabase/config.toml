@@ -433,3 +433,6 @@ verify_jwt = false
 
 [functions.send-notification]
 verify_jwt = false
+
+[functions.apply-referral-months]
+verify_jwt = false

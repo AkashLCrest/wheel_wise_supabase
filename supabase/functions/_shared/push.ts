@@ -8,9 +8,9 @@
 //                         the same value is in Vault as 'push_webhook_secret'
 //
 // Each member gets the text in their own language (profiles.language). English
-// and French are built in (like the app); other languages come from the
-// `push` section of their app_languages catalog. Missing keys fall back to
-// English.
+// and French are built in (like the app), plus the Introduce a Friend texts in
+// Spanish; other languages come from the `push` section of their
+// app_languages catalog. Missing keys fall back to English.
 import { createClient } from 'npm:@supabase/supabase-js@2.118.0';
 
 import { pemToDer, requireEnv, safeEqual, signJwt } from './util.ts';
@@ -55,6 +55,25 @@ const TEXTS: Record<string, Record<string, string>> = {
     // Free replacement for a defective KEY (migration key_free_replacement).
     keyReplacedFreeTitle: 'Your replacement KEY is registered',
     keyReplacedFreeBody: 'KEY {{number}} is now registered to your account, free of charge. Your old KEY can no longer be used.',
+    // Introduce a Friend (migration referral_notifications). The friend is never named.
+    referralUsedTitle: 'A friend used your KEY number',
+    referralUsedBody:
+      "A new member signed up with your KEY number. You'll earn a free month once their KEY purchase and first paid membership are confirmed and 30 days have passed.",
+    referralHoldTitle: 'Your free month is on its way',
+    referralHoldBody:
+      "Your friend's KEY purchase and first paid membership are confirmed. Your free month will be earned in 30 days.",
+    referralEarnedTitle: "You've earned a free month",
+    referralEarnedBodyGoogle:
+      'Thank you for introducing a friend to WHEEL WISE™. Your free month will be added to your membership automatically.',
+    referralEarnedBodyApple:
+      'Thank you for introducing a friend to WHEEL WISE™. Open Introduce a Friend and tap "Claim your free month" to add it.',
+    referralEarnedBodyNoMembership:
+      'Thank you for introducing a friend to WHEEL WISE™. Your free month is saved and will be applied once you have a Premium membership.',
+    referralAppliedTitle: 'Free month added',
+    referralAppliedBodyGoogle:
+      'A free month has been added to your membership. Your next payment has moved back by one month.',
+    referralAppliedBodyApple:
+      'Your free month is confirmed. It applies from your next renewal date, so that month is free.',
   },
   fr: {
     chatText: 'Vous a envoyé un message',
@@ -85,6 +104,45 @@ const TEXTS: Record<string, Record<string, string>> = {
     keyTransferRejectedBody: 'Votre demande pour la KEY {{number}} n’a pas été approuvée.',
     keyReplacedFreeTitle: 'Votre KEY de remplacement est enregistrée',
     keyReplacedFreeBody: 'La KEY {{number}} est maintenant enregistrée sur votre compte, gratuitement. Votre ancienne KEY ne peut plus être utilisée.',
+    referralUsedTitle: 'Un ami a utilisé votre numéro de KEY',
+    referralUsedBody:
+      'Un nouveau membre s’est inscrit avec votre numéro de KEY. Vous gagnerez un mois offert une fois son achat de KEY et son premier abonnement payant confirmés, puis 30 jours écoulés.',
+    referralHoldTitle: 'Votre mois offert arrive',
+    referralHoldBody:
+      'L’achat de KEY et le premier abonnement payant de votre ami sont confirmés. Votre mois offert sera acquis dans 30 jours.',
+    referralEarnedTitle: 'Vous avez gagné un mois offert',
+    referralEarnedBodyGoogle:
+      'Merci d’avoir présenté WHEEL WISE™ à un ami. Votre mois offert sera ajouté automatiquement à votre abonnement.',
+    referralEarnedBodyApple:
+      'Merci d’avoir présenté WHEEL WISE™ à un ami. Ouvrez Présenter un ami et touchez « Obtenir mon mois offert » pour l’ajouter.',
+    referralEarnedBodyNoMembership:
+      'Merci d’avoir présenté WHEEL WISE™ à un ami. Votre mois offert est conservé et sera appliqué dès que vous aurez un abonnement Premium.',
+    referralAppliedTitle: 'Mois offert ajouté',
+    referralAppliedBodyGoogle:
+      'Un mois offert a été ajouté à votre abonnement. Votre prochain paiement est repoussé d’un mois.',
+    referralAppliedBodyApple:
+      'Votre mois offert est confirmé. Il s’applique à partir de votre prochaine date de renouvellement : ce mois-là est gratuit.',
+  },
+  // Spanish: only the Introduce a Friend texts so far; the rest fall back to English.
+  es: {
+    referralUsedTitle: 'Un amigo ha usado tu número de KEY',
+    referralUsedBody:
+      'Un nuevo miembro se ha registrado con tu número de KEY. Ganarás un mes gratis cuando se confirmen su compra de la KEY y su primer pago de membresía, y pasen 30 días.',
+    referralHoldTitle: 'Tu mes gratis está en camino',
+    referralHoldBody:
+      'Se han confirmado la compra de la KEY y el primer pago de membresía de tu amigo. Ganarás tu mes gratis en 30 días.',
+    referralEarnedTitle: 'Has ganado un mes gratis',
+    referralEarnedBodyGoogle:
+      'Gracias por presentar WHEEL WISE™ a un amigo. Tu mes gratis se añadirá automáticamente a tu membresía.',
+    referralEarnedBodyApple:
+      'Gracias por presentar WHEEL WISE™ a un amigo. Abre Presenta a un amigo y toca «Obtener mi mes gratis» para añadirlo.',
+    referralEarnedBodyNoMembership:
+      'Gracias por presentar WHEEL WISE™ a un amigo. Tu mes gratis queda guardado y se aplicará cuando tengas una membresía Premium.',
+    referralAppliedTitle: 'Mes gratis añadido',
+    referralAppliedBodyGoogle:
+      'Se ha añadido un mes gratis a tu membresía. Tu próximo pago se ha retrasado un mes.',
+    referralAppliedBodyApple:
+      'Tu mes gratis está confirmado. Se aplica a partir de tu próxima fecha de renovación, así que ese mes es gratis.',
   },
 };
 

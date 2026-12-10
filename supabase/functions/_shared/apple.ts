@@ -161,3 +161,33 @@ export async function fetchAppleSubscription(
     storeData: { transaction: latest, renewal, appleStatus: entry.status },
   };
 }
+
+/** Introduce a Friend: the promotional offer set up in App Store Connect (Free, 1 month). */
+export const REFERRAL_OFFER_ID = 'referral_free_month';
+
+/**
+ * Signs a promotional offer for StoreKit (compact JWS, "promotional-offer"
+ * audience), with the same In-App Purchase key. No `exp`: Apple rejects it
+ * and checks the age from `iat`.
+ */
+export async function signPromotionalOffer(
+  productId: string,
+  offerIdentifier: string,
+  transactionId: string | null,
+): Promise<string> {
+  return signJwt(
+    { alg: 'ES256', kid: requireEnv('APPLE_KEY_ID'), typ: 'JWT' },
+    {
+      iss: requireEnv('APPLE_ISSUER_ID'),
+      iat: Math.floor(Date.now() / 1000),
+      aud: 'promotional-offer',
+      bid: requireEnv('APPLE_BUNDLE_ID'),
+      nonce: crypto.randomUUID(),
+      productId,
+      offerIdentifier,
+      ...(transactionId ? { transactionId } : {}),
+    },
+    await key(),
+    { name: 'ECDSA', hash: 'SHA-256' },
+  );
+}

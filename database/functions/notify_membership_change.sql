@@ -1,12 +1,13 @@
 -- public.notify_membership_change()
 --
--- Trigger function: renewed / payment problem / expired notifications when a
--- store notification changes a subscription's status or expires_at.
--- Fired by: trigger store_subscriptions_notify_push (store_subscriptions, after update).
+-- Trigger function: membership push notifications (renewed, payment problem,
+-- expired). No "renewed" push when expires_at moved because a referral month
+-- was applied by Google deferral (redeemed_ref 'defer:<new expiry>').
+-- Fired by: trigger store_subscriptions_notify_push.
 --
--- Created in migration: 20261201064045_membership_notifications
--- Reference copy of the live definition (pg_get_functiondef). Do not apply
--- this file; change functions with a new migration.
+-- Last changed in migration: 20261210045337_referral_store_rewards
+-- Reference copy (as in the migration). Do not apply this file;
+-- change functions with a new migration.
 
 CREATE OR REPLACE FUNCTION public.notify_membership_change()
  RETURNS trigger
@@ -29,9 +30,17 @@ begin
     perform public.send_membership_push(new.user_id, new.id, null, 'membershipPaymentProblem');
   elsif new.status = 'active'
      and old.status in ('active', 'grace_period', 'billing_retry', 'on_hold')
-     and new.expires_at > old.expires_at then
+     and new.expires_at > old.expires_at
+     and not exists (
+       select 1 from public.referrals r
+       where r.referrer_id = new.user_id
+         and r.redeemed_platform = 'google'
+         and r.redeemed_ref = 'defer:' || to_char(
+               date_trunc('milliseconds', new.expires_at) at time zone 'UTC',
+               'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
+     ) then
     perform public.send_membership_push(new.user_id, new.id, null, 'membershipRenewed');
   end if;
   return new;
 end;
-$function$
+$function$;

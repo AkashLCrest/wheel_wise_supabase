@@ -163,3 +163,61 @@ export async function acknowledgeGoogleSubscription(
     throw new Error(`Google acknowledge ${res.status}: ${await res.text()}`);
   }
 }
+
+/** One calendar month after `iso`, in seconds (Google's deferDuration). */
+function oneMonthSeconds(iso: string): number {
+  const from = new Date(iso);
+  const to = new Date(from);
+  to.setUTCMonth(to.getUTCMonth() + 1);
+  // 31 Jan + 1 month: JavaScript rolls over to early March; use the last day of February.
+  if (to.getUTCDate() !== from.getUTCDate()) {
+    to.setUTCDate(0);
+  }
+  return Math.round((to.getTime() - from.getTime()) / 1000);
+}
+
+/**
+ * Introduce a Friend: moves the next billing date of an active subscription
+ * one calendar month later (the member keeps access, isn't charged for it).
+ * Re-reads the subscription first: Google refuses the deferral if the etag is
+ * stale, so a parallel run can't add the same month twice. Returns the new
+ * expiry time (ISO, milliseconds).
+ */
+export async function deferGoogleSubscriptionOneMonth(
+  purchaseToken: string,
+): Promise<string> {
+  const current = await fetchGoogleSubscription(purchaseToken);
+  const etag = (current.storeData as any).etag;
+  if (current.status !== 'active' || !current.expiresAt || !etag) {
+    throw new Error('Subscription is not active');
+  }
+  const res = await fetch(
+    `${API}/applications/${packageName()}/purchases/subscriptionsv2/tokens/${encodeURIComponent(
+      purchaseToken,
+    )}:defer`,
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${await accessToken()}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        deferralContext: {
+          etag,
+          deferDuration: `${oneMonthSeconds(current.expiresAt)}s`,
+        },
+      }),
+    },
+  );
+  if (!res.ok) {
+    throw new Error(`Google defer ${res.status}: ${await res.text()}`);
+  }
+  const body = await res.json();
+  const item = (body.itemExpiryTimeDetails ?? []).find((line: any) =>
+    isMembershipProduct(line.productId),
+  );
+  if (!item?.expiryTime) {
+    throw new Error('Google defer: no new expiry time');
+  }
+  return new Date(item.expiryTime).toISOString();
+}

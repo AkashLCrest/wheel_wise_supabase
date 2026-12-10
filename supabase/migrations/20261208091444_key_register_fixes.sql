@@ -100,7 +100,7 @@ begin
       replace_reason = p_reason,
       transfer_code_hash = null,
       transfer_expires_at = null
-    where key_number = v_old;
+    where key_number = v_old; 
     insert into public.key_events (key_number, kind, from_user, reason)
     values (v_old, 'replaced', v_user, p_reason || ', replaced by ' || v_number);
   end if;

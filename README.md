@@ -131,7 +131,7 @@ its QR, quoted for Referral referrals) and a concealed **12-digit registration c
 
 | Table | Holds |
 |---|---|
-| `keys` | One row per KEY: `key_number`, `code_hash` (bcrypt hash of the registration code; the code itself is never stored), `status` (`unregistered` / `registered` / `replaced` = reported lost or damaged, permanently dead), `owner_id`, `registered_at`, `transfer_code_hash` + `transfer_expires_at` (open transfer code from `release_key()`), `replaced_at`, `replaced_by` (the KEY that replaced it), `replace_reason` (`lost` / `damaged`). A member holds at most one registered KEY. |
+| `keys` | One row per KEY: `key_number`, `code_hash` (bcrypt hash of the registration code; the code itself is never stored), `status` (`unregistered` / `registered` / `replaced` = reported lost or damaged, permanently dead; its number still works as a referrer's KEY number for 90 days after `replaced_at`, see `referral_key_owner()`), `owner_id`, `registered_at`, `transfer_code_hash` + `transfer_expires_at` (open transfer code from `release_key()`), `replaced_at`, `replaced_by` (the KEY that replaced it), `replace_reason` (`lost` / `damaged`). A member holds at most one registered KEY. |
 | `key_events` | History of every registration, transfer, release, cancelled release and replacement (`kind`, `from_user`, `to_user`, `reason`), for the admin dashboard. |
 | `key_attempts` | Failed registration attempts, for the limits: 5 per account per hour, 10 per KEY per day. |
 
@@ -161,6 +161,12 @@ SQL editor but doesn't record a batch; use the dashboard.
 Owners and Support list KEYs with `admin_find_keys(query, status, max_rows)` (all KEYs newest
 first; the optional query matches a KEY number, or the holder's email, name or membership ID), `admin_key_detail(key_number)` (holder, replacement links, history from
 `key_events`, and `reactivates_at` for a deactivated KEY) and `admin_key_batches()` (status counts per batch).
+
+**Repeated replacements are flagged for review.** A member who reported **2 or more** KEYs lost or
+damaged in the last 12 months (`key_replacements_12m(user)`; free replacements of defective KEYs
+don't count) is flagged: `owner_replacements` / `owner_flagged` in `admin_find_keys()` (status
+`flagged` lists their KEYs; dashboard filter "Repeated replacements") and `owner.replacements` /
+`owner.flagged` in `admin_key_detail()`. The flag only prompts a review; it blocks nothing.
 
 **Deactivated KEYs stay deactivated (15-day reactivation paused).** Sam's procedure says a KEY
 reported lost or damaged (`status = 'replaced'`) can't be registered again. Migration
@@ -222,6 +228,11 @@ referrer's subscription:
   introduction is linked to the buyer when an account with that email exists, or when they sign up
   with it (`link_checkout_referral()` in `handle_new_user`; it wins over a number typed at sign-up).
   Not linked if the buyer already paid a membership.
+- **Replaced KEY:** for 90 days after a KEY is replaced (lost, damaged or defective) its old
+  number is still accepted at APP registration and KEY checkout, and the introduction goes to the
+  member who held it (`referral_key_owner()`). After that it answers `not_found`. Replacing a KEY
+  never changes the member's subscription, introductions or free months (they belong to the
+  account, not the KEY).
 
 | Table | Holds |
 |---|---|
@@ -333,7 +344,7 @@ All require a signed-in member and act only on that member's own data.
 | `object_key_transfer(p_request)` | The holder keeps the KEY: the request becomes `objected` and the requester is notified. |
 | `cancel_key_transfer_request()` | The requester withdraws their open request. |
 | `get_my_transfer_request()` | The requester's latest request (`id`, `key_number`, `status`, `created_at`, `objection_ends_at`, `decided_at`) while it is `pending`, or for 14 days after it was `objected`, `rejected` or `closed`. No row = nothing to show. |
-| `apply_referral(p_key_number)` | Referral from the Referral screen (a number given at sign-up is recorded by `handle_new_user` from the `referral_key` sign-up metadata; a wrong one is skipped without blocking sign-up): the referrer's visible KEY number. Returns `applied`, `invalid_format`, `not_found` (no registered KEY with that number, or its holder deleted their account), `own_key`, `already_referred` (the member already has a referrer), `too_late` (the member already has a store subscription). A KEY the member registered before applying still counts. |
+| `apply_referral(p_key_number)` | Referral from the Referral screen (a number given at sign-up is recorded by `handle_new_user` from the `referral_key` sign-up metadata; a wrong one is skipped without blocking sign-up): the referrer's visible KEY number. Returns `applied`, `invalid_format`, `not_found` (no registered KEY with that number and no KEY replaced less than 90 days ago, or its holder deleted their account), `own_key`, `already_referred` (the member already has a referrer), `too_late` (the member already has a store subscription). A KEY the member registered before applying still counts. |
 | `get_my_referrals()` | The member's referral picture (jsonb): `referred_by` (KEY number), `pending_months`, `earned_months` (incl. redeemed), `redeemed_months`, `outstanding_months` (earned, not redeemed) and `introductions` (`state`, `months`, `key_confirmed`, `charge_confirmed`, `hold_until`, `redeemed_at`, `created_at`; no names). Cancelled ones are listed with `state` `cancelled` and no reason, and left out of the totals. |
 
 Block and unblock are plain insert/delete on `blocked_members` (no RPC).
@@ -407,6 +418,9 @@ All schema changes live in `supabase/migrations/` and are applied in filename or
 | `20261210045337_referral_store_rewards.sql` | applied (10 Dec 2026), applying months in the stores and KEY checkout: `referrals.offer_claimed_at`; `referral_mark_applied()`, `referral_months_due_google()`, `run_referral_apply_google()` + hourly pg_cron job `referral-apply-google`; Apple `claim_referral_offer()` + trigger `store_subscriptions_referral_offer` (`referral_offer_redeemed()`); `notify_membership_change()` skips "renewed" after a deferral; platform wording in `send_referral_earned_pushes()`; `record_checkout_referral()`, `link_checkout_referral()`, `handle_new_user()` links checkout introductions |
 | `20261210085738_structured_feedback.sql` | applied (10 Dec 2026), the Feedback screen becomes the structured survey: new `feedback` answer columns + `consent_at`, old `topic`/`rating`/`message` optional; `admin_feedback()` (anonymised) and `admin_set_feedback_status()` for the dashboard |
 | `20261210092019_feedback_spend_aud.sql` | applied (10 Dec 2026), `feedback.spend` ranges are in A$ (column comment only) |
+| `20261211051709_referral_replaced_key_90_days.sql` | applied (11 Dec 2026), a KEY replaced (lost, damaged or defective) less than 90 days ago still works as a referrer's KEY number: `referral_key_owner()` (internal), used by `record_referral()` and `record_checkout_referral()` |
+| `20261211054935_key_replacement_flag.sql` | applied (11 Dec 2026), repeated replacements flagged for review: `key_replacements_12m()` (internal, 2+ lost/damaged in 12 months), index `key_events_replaced_by_user`; `owner_replacements` / `owner_flagged` and status `flagged` in `admin_find_keys()`; `owner.replacements` / `owner.flagged` in `admin_key_detail()` |
+| `20261211054958_key_replacement_flag_fix.sql` | applied (11 Dec 2026), fixes the `flagged` filter in `admin_find_keys()` |
 
 File version numbers match the project's migration history, so `supabase migration list`
 shows local and remote in step.

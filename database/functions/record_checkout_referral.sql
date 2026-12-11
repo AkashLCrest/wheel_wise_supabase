@@ -2,18 +2,20 @@
 --
 -- Service role (the shop's checkout server): records a KEY checkout
 -- introduction. Answers applied | invalid_format | not_found | own_key |
--- duplicate | invalid_order.
+-- duplicate | invalid_order. A KEY replaced less than 90 days ago still
+-- counts (referral_key_owner).
 --
--- Last changed in migration: 20261210045337_referral_store_rewards
--- Reference copy (as in the migration). Do not apply this file;
--- change functions with a new migration.
+-- Created in migration: 20261210045337_referral_store_rewards; changed in
+-- 20261211051709_referral_replaced_key_90_days.
+-- Reference copy of the live definition (pg_get_functiondef). Do not apply
+-- this file; change functions with a new migration.
 
-create function public.record_checkout_referral(
-  p_checkout_ref text, p_email text, p_key_number text
-)
-returns text
-language plpgsql volatile security definer set search_path = ''
-as $$
+CREATE OR REPLACE FUNCTION public.record_checkout_referral(p_checkout_ref text, p_email text, p_key_number text)
+ RETURNS text
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
 declare
   v_number text := upper(regexp_replace(coalesce(p_key_number, ''), '[^A-Za-z0-9]', '', 'g'));
   v_order text := nullif(btrim(coalesce(p_checkout_ref, '')), '');
@@ -31,12 +33,8 @@ begin
   if exists (select 1 from public.referrals where checkout_ref = v_order) then
     return 'duplicate';
   end if;
-  select k.owner_id into v_referrer
-  from public.keys k
-  join public.profiles p on p.id = k.owner_id
-  where k.key_number = v_number
-    and k.status = 'registered'
-    and p.deleted_at is null;
+  -- Registered KEY, or one replaced less than 90 days ago.
+  v_referrer := public.referral_key_owner(v_number);
   if v_referrer is null then
     return 'not_found';
   end if;
@@ -54,7 +52,7 @@ begin
   end if;
   return 'applied';
 end;
-$$;
+$function$;
 
 revoke all on function public.record_checkout_referral(text, text, text) from public, anon, authenticated;
 grant execute on function public.record_checkout_referral(text, text, text) to service_role;

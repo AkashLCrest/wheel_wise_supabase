@@ -3,17 +3,19 @@
 -- Internal: Referral check + insert, shared by apply_referral (APP)
 -- and handle_new_user (KEY number given at sign-up). Returns applied |
 -- invalid_format | not_found | own_key | already_referred | too_late.
+-- A KEY replaced less than 90 days ago still counts (referral_key_owner).
 --
--- Created in migration: 20261208114025_referral_at_signup
--- Reference copy (as created in the migration). Do not apply this file;
--- change functions with a new migration.
+-- Created in migration: 20261208114025_referral_at_signup; changed in
+-- 20261211051709_referral_replaced_key_90_days.
+-- Reference copy of the live definition (pg_get_functiondef). Do not apply
+-- this file; change functions with a new migration.
 
-create function public.record_referral(p_user uuid, p_key_number text)
-returns text
-language plpgsql
-security definer
-set search_path = ''
-as $$
+CREATE OR REPLACE FUNCTION public.record_referral(p_user uuid, p_key_number text)
+ RETURNS text
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
 declare
   v_number text := upper(regexp_replace(coalesce(p_key_number, ''), '[^A-Za-z0-9]', '', 'g'));
   v_referrer uuid;
@@ -34,12 +36,8 @@ begin
     return 'too_late';
   end if;
 
-  select k.owner_id into v_referrer
-  from public.keys k
-  join public.profiles p on p.id = k.owner_id
-  where k.key_number = v_number
-    and k.status = 'registered'
-    and p.deleted_at is null;
+  -- Registered KEY, or one replaced less than 90 days ago.
+  v_referrer := public.referral_key_owner(v_number);
   if v_referrer is null then
     return 'not_found';
   end if;
@@ -56,7 +54,7 @@ begin
   values (v_referrer, v_number, p_user, v_key_at);
   return 'applied';
 end;
-$$;
+$function$;
 
 -- Only the database runs this (no one may call it through the API).
 revoke all on function public.record_referral(uuid, text) from public, anon, authenticated;
